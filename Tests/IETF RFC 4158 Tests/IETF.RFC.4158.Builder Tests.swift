@@ -1,0 +1,266 @@
+import IETF_RFC_4158
+import ISO_8824
+import ISO_8825
+import Testing
+
+@Suite struct `IETF.RFC.4158.Builder Tests` {
+    typealias Builder = IETF.RFC.`4158`.Builder
+    typealias Certificate = IETF.RFC.`5280`.Certificate
+
+    static func time(_ year: Int) throws -> IETF.RFC.`5280`.Time {
+        try IETF.RFC.`5280`.Time(
+            ISO.`8824`.GeneralizedTime(year: year, month: 1, day: 1, hours: 0, minutes: 0, seconds: 0, fractionalSeconds: 0)
+        )
+    }
+
+    static func name(_ text: String) throws -> IETF.RFC.`5280`.Name {
+        IETF.RFC.`5280`.Name([
+            .init([.init(type: [2, 5, 4, 3], value: try .init(erasing: ISO.`8824`.UTF8String(text)))])
+        ])
+    }
+
+    static func key(_ text: String) throws -> IETF.RFC.`5280`.SubjectPublicKeyInfo {
+        .init(algorithm: .init(algorithm: [1, 3, 101, 112]), subjectPublicKey: try ISO.`8824`.BitString(bytes: ArraySlice(text.utf8)))
+    }
+
+    static func certificate(
+        _ subject: String,
+        key: String? = nil,
+        by issuer: String,
+        signedWith signer: String? = nil,
+        years: ClosedRange<Int> = 2020...2040,
+        isAuthority: Bool = true,
+        identifiers: (own: String?, issuer: String?) = (nil, nil)
+    ) throws -> Certificate {
+        var extensions = [try IETF.RFC.`5280`.BasicConstraints(isCA: isAuthority).makeExtension()]
+        if let own = identifiers.own {
+            let value = IETF.RFC.`5280`.SubjectKeyIdentifier(keyIdentifier: .init(contentBytes: ArraySlice(own.utf8)))
+            extensions.append(try value.makeExtension())
+        }
+        if let issuer = identifiers.issuer {
+            let value = IETF.RFC.`5280`.AuthorityKeyIdentifier(keyIdentifier: .init(contentBytes: ArraySlice(issuer.utf8)))
+            extensions.append(try value.makeExtension())
+        }
+        let algorithm = IETF.RFC.`5280`.AlgorithmIdentifier(algorithm: [1, 3, 101, 112])
+        return try Certificate(
+            tbsCertificate: .init(
+                version: .v3,
+                serialNumber: .init(UInt64(1)),
+                signature: algorithm,
+                issuer: try name(issuer),
+                validity: .init(notBefore: try time(years.lowerBound), notAfter: try time(years.upperBound)),
+                subject: try name(subject),
+                subjectPublicKeyInfo: try Self.key(key ?? subject),
+                extensions: extensions
+            ),
+            signatureAlgorithm: algorithm,
+            signatureValue: ISO.`8824`.BitString(bytes: ArraySlice((signer ?? issuer).utf8))
+        )
+    }
+
+    static func anchor(_ text: String) throws -> IETF.RFC.`5280`.TrustAnchor {
+        .init(name: try name(text), subjectPublicKeyInfo: try key(text))
+    }
+
+    static func verify(_ certificate: Certificate, _ key: IETF.RFC.`5280`.SubjectPublicKeyInfo) -> Bool {
+        certificate.signatureValue == key.subjectPublicKey
+    }
+
+    static func leaf(by issuer: String, signedWith signer: String? = nil, issuerKey: String? = nil) throws -> Certificate {
+        try certificate("leaf", by: issuer, signedWith: signer, isAuthority: false, identifiers: (nil, issuerKey))
+    }
+
+    static func route(_ builder: Builder, to certificate: Certificate) throws -> [Certificate] {
+        try builder.route(to: certificate, at: time(2026), verifying: verify).path.certificates
+    }
+}
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `certificates out of order with superfluous ones between them give the path from its anchor`() throws {
+        let leaf = try Self.leaf(by: "C")
+        let (a, b, c) = (
+            try Self.certificate("A", by: "Root"), try Self.certificate("B", by: "A"), try Self.certificate("C", by: "B")
+        )
+        let other = try Self.certificate("Other", by: "Root")
+        let root = try Self.certificate("Root", by: "Root")
+        let builder = Builder(anchors: [try Self.anchor("Elsewhere"), try Self.anchor("Root")], intermediates: [root, c, other, a, a, b])
+
+        let route = try builder.route(to: leaf, at: Self.time(2026), verifying: Self.verify)
+        #expect(route.path.certificates == [a, b, c, leaf])
+        #expect(route.anchor == (try Self.anchor("Root")))
+        #expect(throws: Never.self) {
+            try route.path.validate(from: route.anchor, at: Self.time(2026), verifying: Self.verify)
+        }
+    }
+
+    @Test func `a certificate its anchor issued needs no intermediate`() throws {
+        let leaf = try Self.leaf(by: "Root")
+        #expect(try Self.route(Builder(anchors: [Self.anchor("Root")]), to: leaf) == [leaf])
+    }
+
+    @Test func `of two issuers with one name the search goes back to the one that leads to an anchor`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let astray = try Self.certificate("Issuer", by: "Unknown")
+        let good = try Self.certificate("Issuer", by: "Root")
+
+        for intermediates in [[astray, good], [good, astray]] {
+            #expect(try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: intermediates), to: leaf) == [good, leaf])
+        }
+    }
+
+    @Test func `of two issuers with one name the one with the right key or still valid is found`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let good = try Self.certificate("Issuer", by: "Root")
+        let wrong = try Self.certificate("Issuer", key: "Wrong", by: "Root")
+        let lapsed = try Self.certificate("Issuer", by: "Root", years: 2010...2015)
+
+        for bad in [wrong, lapsed] {
+            #expect(try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: [bad, good]), to: leaf) == [good, leaf])
+        }
+    }
+
+    @Test func `two anchors of one name are both tried`() throws {
+        let leaf = try Self.leaf(by: "Root")
+        let old = IETF.RFC.`5280`.TrustAnchor(name: try Self.name("Root"), subjectPublicKeyInfo: try Self.key("Old"))
+        #expect(try Self.route(Builder(anchors: [old, Self.anchor("Root")]), to: leaf) == [leaf])
+    }
+
+    @Test func `a cross signed authority leads to the anchor that is trusted`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let issuer = try Self.certificate("Issuer", by: "New")
+        let own = try Self.certificate("New", by: "New")
+        let crossed = try Self.certificate("New", by: "Old")
+
+        let old = Builder(anchors: [try Self.anchor("Old")], intermediates: [own, issuer, crossed])
+        #expect(try Self.route(old, to: leaf) == [crossed, issuer, leaf])
+        let new = Builder(anchors: [try Self.anchor("Old"), try Self.anchor("New")], intermediates: [own, issuer, crossed])
+        #expect(try Self.route(new, to: leaf) == [issuer, leaf])
+    }
+}
+
+extension `IETF.RFC.4158.Builder Tests` {
+    static func tried(_ intermediates: [Certificate], leaf: Certificate) throws -> [Certificate] {
+        var tried: [Certificate] = []
+        let builder = Builder(anchors: [try anchor("Root")], intermediates: intermediates)
+        #expect(throws: IETF.RFC.`4158`.Error.self) {
+            try builder.route(to: leaf, at: time(2026)) { certificate, _ in
+                tried.append(certificate)
+                return false
+            }
+        }
+        return tried
+    }
+
+    @Test func `issuers are tried by key identifier then by validity then the newest first`() throws {
+        let leaf = try Self.leaf(by: "Issuer", issuerKey: "wanted")
+        let other = try Self.certificate("Issuer", key: "1", by: "Root", identifiers: ("other", nil))
+        let silent = try Self.certificate("Issuer", key: "2", by: "Root")
+        let lapsed = try Self.certificate("Issuer", key: "3", by: "Root", years: 2010...2015, identifiers: ("wanted", nil))
+        let older = try Self.certificate("Issuer", key: "4", by: "Root", years: 2021...2040, identifiers: ("wanted", nil))
+        let newest = try Self.certificate("Issuer", key: "5", by: "Root", years: 2025...2030, identifiers: ("wanted", nil))
+        let expected = [newest, older, lapsed, silent, other]
+
+        #expect(try Self.tried([other, silent, lapsed, older, newest], leaf: leaf) == expected)
+        #expect(try Self.tried(expected, leaf: leaf) == expected)
+    }
+
+    @Test func `a loop of two authorities ends without a path`() throws {
+        let leaf = try Self.leaf(by: "A")
+        let intermediates = [try Self.certificate("A", by: "B"), try Self.certificate("B", by: "A")]
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) {
+            try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: intermediates), to: leaf)
+        }
+    }
+
+    @Test func `one name and key stands once in a path but a new key of the name may follow`() throws {
+        let leaf = try Self.leaf(by: "A", signedWith: "old")
+        let renewed = try Self.certificate("A", key: "old", by: "A", signedWith: "new")
+        let first = try Self.certificate("A", key: "new", by: "Root")
+        #expect(try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: [renewed, first]), to: leaf) == [first, renewed, leaf])
+
+        let again = try Self.certificate("leaf", by: "leaf")
+        let own = try Self.certificate("leaf", by: "leaf", years: 2021...2030)
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) {
+            try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: [again]), to: own)
+        }
+    }
+}
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `the depth counts every certificate of the path`() throws {
+        let leaf = try Self.leaf(by: "2")
+        let intermediates = [try Self.certificate("1", by: "Root"), try Self.certificate("2", by: "1")]
+        let anchors = [try Self.anchor("Root")]
+
+        let three = Builder(anchors: anchors, intermediates: intermediates, limits: .init(certificates: 3))
+        #expect(try Self.route(three, to: leaf).count == 3)
+        let two = Builder(anchors: anchors, intermediates: intermediates, limits: .init(certificates: 2))
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) { try Self.route(two, to: leaf) }
+    }
+
+    static func explosion() throws -> [Certificate] {
+        var certificates: [Certificate] = []
+        for level in 1..<9 {
+            for key in 0..<9 {
+                certificates.append(try certificate("\(level)", key: "\(level).\(key)", by: "\(level + 1)"))
+            }
+        }
+        return certificates
+    }
+
+    @Test
+    func `a set made to give millions of paths ends at the bound`() throws {
+        let leaf = try Self.leaf(by: "1")
+        let trusted = try Self.key("9")
+        var signatures = 0
+        let lost = Builder(anchors: [try Self.anchor("Root")], intermediates: try Self.explosion())
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) { try Self.route(lost, to: leaf) }
+
+        let anchored = Builder(anchors: [try Self.anchor("9")], intermediates: try Self.explosion())
+        #expect(throws: IETF.RFC.`4158`.Error.limit(.signature(certificate: 1))) {
+            try anchored.route(to: leaf, at: Self.time(2026)) { _, key in
+                signatures += 1
+                return key == trusted
+            }
+        }
+        #expect(signatures <= 200)
+    }
+
+    @Test func `the bound on paths is exact`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let anchors = [try Self.anchor("Root")]
+        let intermediates = [try Self.certificate("Issuer", by: "Root")]
+
+        let enough = Builder(anchors: anchors, intermediates: intermediates, limits: .init(paths: 2))
+        #expect(try Self.route(enough, to: leaf).count == 2)
+        let one = Builder(anchors: anchors, intermediates: intermediates, limits: .init(paths: 1))
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) { try Self.route(one, to: leaf) }
+        let none = Builder(anchors: [try Self.anchor("Issuer")], limits: .init(paths: 0))
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) { try Self.route(none, to: leaf) }
+    }
+
+    @Test func `the error is that of the path that came nearest to its end`() throws {
+        let forged = try Self.leaf(by: "Issuer", signedWith: "nobody")
+        let good = try Self.certificate("Issuer", by: "Root")
+        let lapsed = try Self.certificate("Issuer", by: "Root", years: 2010...2015)
+
+        for intermediates in [[good, lapsed], [lapsed, good]] {
+            #expect(throws: IETF.RFC.`4158`.Error.path(.signature(certificate: 1))) {
+                try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: intermediates), to: forged)
+            }
+        }
+        #expect(throws: IETF.RFC.`4158`.Error.path(.expired(certificate: 0))) {
+            try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: [lapsed]), to: forged)
+        }
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) { try Self.route(Builder(anchors: [Self.anchor("Root")]), to: forged) }
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) { try Self.route(Builder(anchors: []), to: forged) }
+    }
+
+    @Test func `a certificate that is no authority is no issuer`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let issuer = try Self.certificate("Issuer", by: "Root", isAuthority: false)
+        #expect(throws: IETF.RFC.`4158`.Error.path(.notCertificateAuthority(certificate: 0))) {
+            try Self.route(Builder(anchors: [Self.anchor("Root")], intermediates: [issuer]), to: leaf)
+        }
+    }
+}

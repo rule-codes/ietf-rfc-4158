@@ -1,0 +1,34 @@
+public import IETF_RFC_5280
+
+extension IETF.RFC.`4158` {
+    public struct Builder: Hashable, Sendable {
+        public var anchors: [IETF.RFC.`5280`.TrustAnchor]
+        public var intermediates: [IETF.RFC.`5280`.Certificate]
+        public var limits: Limits
+
+        public init(
+            anchors: [IETF.RFC.`5280`.TrustAnchor],
+            intermediates: [IETF.RFC.`5280`.Certificate] = [],
+            limits: Limits = Limits()
+        ) {
+            self.anchors = anchors
+            self.intermediates = intermediates
+            self.limits = limits
+        }
+    }
+}
+
+extension IETF.RFC.`4158`.Builder {
+    public func route(
+        to certificate: IETF.RFC.`5280`.Certificate,
+        at time: IETF.RFC.`5280`.Time,
+        verifying signature: (IETF.RFC.`5280`.Certificate, IETF.RFC.`5280`.SubjectPublicKeyInfo) -> Bool
+    ) throws(IETF.RFC.`4158`.Error) -> IETF.RFC.`4158`.Route {
+        var search = IETF.RFC.`4158`.Search(self, time: time)
+        switch search.route(through: [certificate], verifying: signature) {
+        case .found(let route): return route
+        case .none: throw search.best.map { .path($0.error) } ?? .issuer
+        case .limit: throw .limit(search.best?.error)
+        }
+    }
+}
