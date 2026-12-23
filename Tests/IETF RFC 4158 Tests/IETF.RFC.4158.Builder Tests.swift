@@ -264,3 +264,28 @@ extension `IETF.RFC.4158.Builder Tests` {
         }
     }
 }
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `a worse path that is tried first does not hide the error of a better one`() throws {
+        let forged = try Self.certificate("leaf", by: "Issuer", signedWith: "nobody", isAuthority: false, identifiers: (nil, "wanted"))
+        let lapsed = try Self.certificate("Issuer", key: "1", by: "Root", years: 2010...2015, identifiers: ("wanted", nil))
+        let good = try Self.certificate("Issuer", by: "Root")
+        let builder = Builder(anchors: [try Self.anchor("Root")], intermediates: [lapsed, good])
+
+        #expect(throws: IETF.RFC.`4158`.Error.path(.signature(certificate: 1))) { try Self.route(builder, to: forged) }
+    }
+
+    @Test func `the bound on paths also holds between the issuers of one certificate`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let astray = try Self.certificate("Issuer", key: "1", by: "Unknown", years: 2025...2040)
+        let good = try Self.certificate("Issuer", by: "Root")
+        let anchors = [try Self.anchor("Root")]
+
+        let two = Builder(anchors: anchors, intermediates: [astray, good], limits: .init(paths: 2))
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) { try Self.route(two, to: leaf) }
+        let one = Builder(anchors: anchors, intermediates: [astray, good], limits: .init(paths: 1))
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) { try Self.route(one, to: leaf) }
+        let three = Builder(anchors: anchors, intermediates: [astray, good], limits: .init(paths: 3))
+        #expect(try Self.route(three, to: leaf) == [good, leaf])
+    }
+}
