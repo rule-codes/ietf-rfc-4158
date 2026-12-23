@@ -289,3 +289,27 @@ extension `IETF.RFC.4158.Builder Tests` {
         #expect(try Self.route(three, to: leaf) == [good, leaf])
     }
 }
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `a refused route makes the search go on to the next one`() throws {
+        let builder = Builder(
+            anchors: [try Self.anchor("root"), try Self.anchor("other")],
+            intermediates: [
+                try Self.certificate("C", by: "root"),
+                try Self.certificate("C", by: "other"),
+            ]
+        )
+        let other = try Self.anchor("other")
+        let route = try builder.route(to: try Self.leaf(by: "C"), at: Self.time(2026), verifying: Self.verify) { $0.anchor == other }
+        #expect(route.anchor == other)
+    }
+
+    @Test func `a search whose every valid route is refused says so`() throws {
+        let builder = Builder(anchors: [try Self.anchor("root")])
+        let leaf = try Self.leaf(by: "root")
+        let time = try Self.time(2026)
+        #expect(throws: IETF.RFC.`4158`.Error.refused) {
+            try builder.route(to: leaf, at: time, verifying: Self.verify) { _ in false }
+        }
+    }
+}
