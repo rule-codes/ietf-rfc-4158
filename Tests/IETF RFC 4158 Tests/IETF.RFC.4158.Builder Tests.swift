@@ -119,6 +119,13 @@ extension `IETF.RFC.4158.Builder Tests` {
         }
     }
 
+    @Test func `an issuer is found under a name that differs in case and spaces`() throws {
+        let leaf = try Self.leaf(by: "Mid CA")
+        let middle = try Self.certificate("MID  ca", key: "Mid CA", by: "ROOT", signedWith: "Root")
+        let builder = Builder(anchors: [try Self.anchor("Root")], intermediates: [middle])
+        #expect(try Self.route(builder, to: leaf) == [middle, leaf])
+    }
+
     @Test func `two anchors of one name are both tried`() throws {
         let leaf = try Self.leaf(by: "Root")
         let old = IETF.RFC.`5280`.TrustAnchor(name: try Self.name("Root"), subjectPublicKeyInfo: try Self.key("Old"))

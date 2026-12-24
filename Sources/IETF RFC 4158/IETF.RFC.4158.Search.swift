@@ -3,8 +3,8 @@ import IETF_RFC_5280
 
 extension IETF.RFC.`4158` {
     struct Search {
-        let anchors: [IETF.RFC.`5280`.Name: [IETF.RFC.`5280`.TrustAnchor]]
-        let issuers: [IETF.RFC.`5280`.Name: [Candidate]]
+        let anchors: [IETF.RFC.`5280`.TrustAnchor]
+        let issuers: [Candidate]
         let limits: Limits
         let time: IETF.RFC.`5280`.Time
         var paths: Cardinal = 0
@@ -16,17 +16,21 @@ extension IETF.RFC.`4158` {
 extension IETF.RFC.`4158`.Search {
 
     init(_ builder: IETF.RFC.`4158`.Builder, time: IETF.RFC.`5280`.Time) {
-        let trusted = Set(builder.anchors)
+        let trusted = builder.anchors
         var seen: Set<IETF.RFC.`5280`.Certificate> = []
         let usable = builder.intermediates.filter {
-            !trusted.contains(IETF.RFC.`5280`.TrustAnchor($0)) && seen.insert($0).inserted
+            !Self.holds(trusted, IETF.RFC.`5280`.TrustAnchor($0)) && seen.insert($0).inserted
         }
         self.init(
-            anchors: Dictionary(grouping: builder.anchors, by: \.name),
-            issuers: Dictionary(grouping: usable.map(IETF.RFC.`4158`.Candidate.init), by: \.entity.name),
+            anchors: builder.anchors,
+            issuers: usable.map(IETF.RFC.`4158`.Candidate.init),
             limits: builder.limits,
             time: time
         )
+    }
+
+    private static func holds(_ entities: [IETF.RFC.`5280`.TrustAnchor], _ entity: IETF.RFC.`5280`.TrustAnchor) -> Bool {
+        entities.contains { $0.subjectPublicKeyInfo == entity.subjectPublicKeyInfo && $0.name.matches(entity.name) }
     }
 
     mutating func route(
@@ -37,7 +41,7 @@ extension IETF.RFC.`4158`.Search {
         guard let last = certificates.last, Cardinal(UInt(certificates.count)) <= limits.certificates else { return .none }
         let issuer = last.tbsCertificate.issuer
         let path = IETF.RFC.`5280`.Path(certificates.reversed())
-        for anchor in anchors[issuer] ?? [] {
+        for anchor in anchors.filter({ $0.name.matches(issuer) }) {
             guard paths < limits.paths else { return .limit }
             paths += .one
             do throws(IETF.RFC.`5280`.Path.Error) {
@@ -50,7 +54,7 @@ extension IETF.RFC.`4158`.Search {
             }
         }
         let entities = certificates.map(IETF.RFC.`5280`.TrustAnchor.init)
-        let next = (issuers[issuer] ?? []).filter { !entities.contains($0.entity) }
+        let next = issuers.filter { $0.entity.name.matches(issuer) && !Self.holds(entities, $0.entity) }
         for candidate in IETF.RFC.`4158`.Candidate.ranked(next, for: last, at: time) {
             guard paths < limits.paths else { return .limit }
             paths += .one
