@@ -30,7 +30,8 @@ import Testing
         signedWith signer: String? = nil,
         years: ClosedRange<Int> = 2020...2040,
         isAuthority: Bool = true,
-        identifiers: (own: String?, issuer: String?) = (nil, nil)
+        identifiers: (own: String?, issuer: String?) = (nil, nil),
+        policies: [ISO.`8824`.`1`.ObjectIdentifier] = []
     ) throws -> Certificate {
         var extensions = [try IETF.RFC.`5280`.BasicConstraints(isCA: isAuthority).makeExtension()]
         if let own = identifiers.own {
@@ -40,6 +41,10 @@ import Testing
         if let issuer = identifiers.issuer {
             let value = IETF.RFC.`5280`.AuthorityKeyIdentifier(keyIdentifier: .init(contentBytes: ArraySlice(issuer.utf8)))
             extensions.append(try value.makeExtension())
+        }
+        if !policies.isEmpty {
+            let information = policies.map { IETF.RFC.`5280`.PolicyInformation(policyIdentifier: $0) }
+            extensions.append(try IETF.RFC.`5280`.CertificatePolicies(information).makeExtension())
         }
         let algorithm = IETF.RFC.`5280`.AlgorithmIdentifier(algorithm: [1, 3, 101, 112])
         return try Certificate(
@@ -317,6 +322,27 @@ extension `IETF.RFC.4158.Builder Tests` {
         let time = try Self.time(2026)
         #expect(throws: IETF.RFC.`4158`.Error.refused) {
             try builder.route(to: leaf, at: time, verifying: Self.verify) { _ in false }
+        }
+    }
+}
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `the policy inputs hold for every path that is tried`() throws {
+        let gold: ISO.`8824`.`1`.ObjectIdentifier = [1, 3, 6, 1, 4, 1, 55555, 2, 1]
+        let leaf = try Self.certificate("leaf", by: "Issuer", isAuthority: false, policies: [gold])
+        let plain = try Self.certificate("Issuer", by: "Root", years: 2025...2040)
+        let golden = try Self.certificate("Issuer", by: "Root", policies: [gold])
+        let anchors = [try Self.anchor("Root")]
+        let policy = IETF.RFC.`5280`.Path.Policy(acceptable: [gold], requiresExplicitPolicy: true)
+
+        let found = try Builder(anchors: anchors, intermediates: [plain, golden], policy: policy)
+            .route(to: leaf, at: Self.time(2026), verifying: Self.verify)
+        #expect(found.path.certificates == [golden, leaf])
+        #expect(found.output.userConstrainedPolicies == [gold])
+
+        let none = Builder(anchors: anchors, intermediates: [plain], policy: policy)
+        #expect(throws: IETF.RFC.`4158`.Error.path(.policy(certificate: 0))) {
+            try Self.route(none, to: leaf)
         }
     }
 }

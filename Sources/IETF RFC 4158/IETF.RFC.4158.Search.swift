@@ -6,6 +6,7 @@ extension IETF.RFC.`4158` {
         let anchors: [IETF.RFC.`5280`.TrustAnchor]
         let issuers: [Candidate]
         let limits: Limits
+        let policy: IETF.RFC.`5280`.Path.Policy
         let time: IETF.RFC.`5280`.Time
         var paths: Cardinal = 0
         var best: (left: Cardinal, error: IETF.RFC.`5280`.Path.Error)?
@@ -25,6 +26,7 @@ extension IETF.RFC.`4158`.Search {
             anchors: builder.anchors,
             issuers: usable.map(IETF.RFC.`4158`.Candidate.init),
             limits: builder.limits,
+            policy: builder.policy,
             time: time
         )
     }
@@ -45,8 +47,8 @@ extension IETF.RFC.`4158`.Search {
             guard paths < limits.paths else { return .limit }
             paths += .one
             do throws(IETF.RFC.`5280`.Path.Error) {
-                try path.validate(from: anchor, at: time, verifying: signature)
-                let route = IETF.RFC.`4158`.Route(anchor: anchor, path: path)
+                let output = try path.validate(from: anchor, at: time, policy: policy, verifying: signature)
+                let route = IETF.RFC.`4158`.Route(anchor: anchor, path: path, output: output)
                 if accepting(route) { return .found(route) }
                 refused = true
             } catch {

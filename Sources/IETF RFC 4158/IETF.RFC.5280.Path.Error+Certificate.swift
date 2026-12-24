@@ -11,6 +11,7 @@ extension IETF.RFC.`5280`.Path.Error {
             .notCertificateAuthority(let certificate), .pathLength(let certificate), .keyCertSign(let certificate),
             .duplicateExtension(let certificate, _), .criticalExtension(let certificate, _),
             .nameNotPermitted(let certificate, _), .nameExcluded(let certificate, _),
+            .policy(let certificate), .anyPolicyMapping(let certificate), .repeatedPolicy(let certificate),
             .malformedName(let certificate, _), .malformedExtension(let certificate, _):
             certificate
         }

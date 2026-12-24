@@ -5,15 +5,18 @@ extension IETF.RFC.`4158` {
         public var anchors: [IETF.RFC.`5280`.TrustAnchor]
         public var intermediates: [IETF.RFC.`5280`.Certificate]
         public var limits: Limits
+        public var policy: IETF.RFC.`5280`.Path.Policy
 
         public init(
             anchors: [IETF.RFC.`5280`.TrustAnchor],
             intermediates: [IETF.RFC.`5280`.Certificate] = [],
-            limits: Limits = Limits()
+            limits: Limits = Limits(),
+            policy: IETF.RFC.`5280`.Path.Policy = IETF.RFC.`5280`.Path.Policy()
         ) {
             self.anchors = anchors
             self.intermediates = intermediates
             self.limits = limits
+            self.policy = policy
         }
     }
 }
