@@ -1,11 +1,11 @@
 import IETF_RFC_5280
-import ISO_8824
+import ISO_8824_1
 
 extension IETF.RFC.`4158` {
     struct Candidate {
         let certificate: IETF.RFC.`5280`.Certificate
         let entity: IETF.RFC.`5280`.TrustAnchor
-        let key: ISO.`8824`.OctetString?
+        let key: ISO.`8824`.`1`.OctetString?
     }
 }
 
@@ -50,12 +50,12 @@ extension IETF.RFC.`4158`.Candidate {
     }
 
     static func value<Value>(
-        _ identifier: ISO.`8824`.ObjectIdentifier,
+        _ identifier: ISO.`8824`.`1`.ObjectIdentifier,
         of certificate: IETF.RFC.`5280`.Certificate,
-        as decode: (IETF.RFC.`5280`.Extension) throws(ISO.`8824`.Error) -> Value
+        as decode: (IETF.RFC.`5280`.Extension) throws(ISO.`8824`.`1`.Error) -> Value
     ) -> Value? {
         guard let found = certificate.tbsCertificate.extensions.first(where: { $0.extnID == identifier }) else { return nil }
-        do throws(ISO.`8824`.Error) {
+        do throws(ISO.`8824`.`1`.Error) {
             return try decode(found)
         } catch {
             return nil

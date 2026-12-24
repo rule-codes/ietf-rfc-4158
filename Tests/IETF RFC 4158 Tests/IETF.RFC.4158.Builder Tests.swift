@@ -1,6 +1,6 @@
 import IETF_RFC_4158
-import ISO_8824
-import ISO_8825
+import ISO_8824_1
+import ISO_8825_1
 import Testing
 
 @Suite struct `IETF.RFC.4158.Builder Tests` {
@@ -9,18 +9,18 @@ import Testing
 
     static func time(_ year: Int) throws -> IETF.RFC.`5280`.Time {
         try IETF.RFC.`5280`.Time(
-            ISO.`8824`.GeneralizedTime(year: year, month: 1, day: 1, hours: 0, minutes: 0, seconds: 0, fractionalSeconds: 0)
+            ISO.`8824`.`1`.GeneralizedTime(year: year, month: 1, day: 1, hours: 0, minutes: 0, seconds: 0, fractionalSeconds: 0)
         )
     }
 
     static func name(_ text: String) throws -> IETF.RFC.`5280`.Name {
         IETF.RFC.`5280`.Name([
-            .init([.init(type: [2, 5, 4, 3], value: try .init(erasing: ISO.`8824`.UTF8String(text)))])
+            .init([.init(type: [2, 5, 4, 3], value: try .init(erasing: ISO.`8824`.`1`.UTF8String(text)))])
         ])
     }
 
     static func key(_ text: String) throws -> IETF.RFC.`5280`.SubjectPublicKeyInfo {
-        .init(algorithm: .init(algorithm: [1, 3, 101, 112]), subjectPublicKey: try ISO.`8824`.BitString(bytes: ArraySlice(text.utf8)))
+        .init(algorithm: .init(algorithm: [1, 3, 101, 112]), subjectPublicKey: try ISO.`8824`.`1`.BitString(bytes: ArraySlice(text.utf8)))
     }
 
     static func certificate(
@@ -54,7 +54,7 @@ import Testing
                 extensions: extensions
             ),
             signatureAlgorithm: algorithm,
-            signatureValue: ISO.`8824`.BitString(bytes: ArraySlice((signer ?? issuer).utf8))
+            signatureValue: ISO.`8824`.`1`.BitString(bytes: ArraySlice((signer ?? issuer).utf8))
         )
     }
 
