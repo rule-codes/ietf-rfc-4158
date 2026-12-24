@@ -6,7 +6,8 @@ extension IETF.RFC.`5280`.Path.Error {
         switch self {
         case .empty: nil
 
-        case .signature(let certificate), .notYetValid(let certificate), .expired(let certificate), .issuer(let certificate),
+        case .repeatedCertificate(let certificate), .signature(let certificate), .notYetValid(let certificate), .expired(let certificate),
+            .issuer(let certificate),
             .notCertificateAuthority(let certificate), .pathLength(let certificate), .keyCertSign(let certificate),
             .duplicateExtension(let certificate, _), .criticalExtension(let certificate, _),
             .nameNotPermitted(let certificate, _), .nameExcluded(let certificate, _),
