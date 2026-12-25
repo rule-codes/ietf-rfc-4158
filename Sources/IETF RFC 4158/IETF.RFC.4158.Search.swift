@@ -7,6 +7,7 @@ extension IETF.RFC.`4158` {
         let issuers: [Candidate]
         let limits: Limits
         let policy: IETF.RFC.`5280`.Path.Policy
+        let revocation: IETF.RFC.`5280`.Revocation?
         let time: IETF.RFC.`5280`.Time
         var paths: Cardinal = 0
         var best: (left: Cardinal, error: IETF.RFC.`5280`.Path.Error)?
@@ -22,11 +23,14 @@ extension IETF.RFC.`4158`.Search {
         let usable = builder.intermediates.filter {
             !Self.holds(trusted, IETF.RFC.`5280`.TrustAnchor($0)) && seen.insert($0).inserted
         }
+        var revocation = builder.revocation
+        revocation?.certificates += usable
         self.init(
             anchors: builder.anchors,
             issuers: usable.map(IETF.RFC.`4158`.Candidate.init),
             limits: builder.limits,
             policy: builder.policy,
+            revocation: revocation,
             time: time
         )
     }
@@ -38,6 +42,7 @@ extension IETF.RFC.`4158`.Search {
     mutating func route(
         through certificates: [IETF.RFC.`5280`.Certificate],
         verifying signature: (IETF.RFC.`5280`.Certificate, IETF.RFC.`5280`.SubjectPublicKeyInfo) -> Bool,
+        verifyingList listSignature: (IETF.RFC.`5280`.CertificateList, IETF.RFC.`5280`.SubjectPublicKeyInfo) -> Bool,
         accepting: (IETF.RFC.`4158`.Route) -> Bool
     ) -> Outcome {
         guard let last = certificates.last, Cardinal(UInt(certificates.count)) <= limits.certificates else { return .none }
@@ -47,7 +52,15 @@ extension IETF.RFC.`4158`.Search {
             guard paths < limits.paths else { return .limit }
             paths += .one
             do throws(IETF.RFC.`5280`.Path.Error) {
-                let output = try path.validate(from: anchor, at: time, policy: policy, verifying: signature)
+                let output = try path.validate(
+                    from: anchor,
+                    at: time,
+                    policy: policy,
+                    revocation: { certificate, _ in
+                        revocation?.status(of: certificate, from: anchor, at: time, verifying: signature, verifyingList: listSignature) ?? .unrevoked
+                    },
+                    verifying: signature
+                )
                 let route = IETF.RFC.`4158`.Route(anchor: anchor, path: path, output: output)
                 if accepting(route) { return .found(route) }
                 refused = true
@@ -60,7 +73,8 @@ extension IETF.RFC.`4158`.Search {
         for candidate in IETF.RFC.`4158`.Candidate.ranked(next, for: last, at: time) {
             guard paths < limits.paths else { return .limit }
             paths += .one
-            switch route(through: certificates + [candidate.certificate], verifying: signature, accepting: accepting) {
+            let extended = certificates + [candidate.certificate]
+            switch route(through: extended, verifying: signature, verifyingList: listSignature, accepting: accepting) {
             case .none: continue
             case let outcome: return outcome
             }
