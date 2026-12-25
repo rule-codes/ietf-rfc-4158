@@ -346,3 +346,29 @@ extension `IETF.RFC.4158.Builder Tests` {
         }
     }
 }
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `an expired anchor does not hide the path through a cross signed certificate of its name and key`() throws {
+        var expired = try Self.anchor("New")
+        expired.validity = .init(notBefore: try Self.time(2010), notAfter: try Self.time(2015))
+        let leaf = try Self.leaf(by: "New")
+        let crossed = try Self.certificate("New", by: "Old")
+
+        let builder = Builder(anchors: [expired, try Self.anchor("Old")], intermediates: [crossed])
+        #expect(try Self.route(builder, to: leaf) == [crossed, leaf])
+        #expect(throws: IETF.RFC.`4158`.Error.path(.anchorExpired)) {
+            try Self.route(Builder(anchors: [expired]), to: leaf)
+        }
+    }
+
+    @Test func `an anchor with a path length does not hide a path under another anchor`() throws {
+        var bounded = try Self.anchor("New")
+        bounded.pathLenConstraint = 0
+        let leaf = try Self.leaf(by: "Issuer")
+        let issuer = try Self.certificate("Issuer", by: "New")
+        let crossed = try Self.certificate("New", by: "Old")
+
+        let builder = Builder(anchors: [bounded, try Self.anchor("Old")], intermediates: [issuer, crossed])
+        #expect(try Self.route(builder, to: leaf) == [crossed, issuer, leaf])
+    }
+}

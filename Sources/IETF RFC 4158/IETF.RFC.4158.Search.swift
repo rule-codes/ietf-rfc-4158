@@ -18,10 +18,10 @@ extension IETF.RFC.`4158` {
 extension IETF.RFC.`4158`.Search {
 
     init(_ builder: IETF.RFC.`4158`.Builder, time: IETF.RFC.`5280`.Time) {
-        let trusted = builder.anchors
+        let trusted = builder.anchors.filter { Self.isUnlimited($0, at: time) }
         var seen: Set<IETF.RFC.`5280`.Certificate> = []
         let usable = builder.intermediates.filter {
-            !Self.holds(trusted, IETF.RFC.`5280`.TrustAnchor($0)) && seen.insert($0).inserted
+            !Self.holds(trusted, IETF.RFC.`5280`.TrustAnchor(subject: $0)) && seen.insert($0).inserted
         }
         var revocation = builder.revocation
         revocation?.certificates += usable
@@ -33,6 +33,12 @@ extension IETF.RFC.`4158`.Search {
             revocation: revocation,
             time: time
         )
+    }
+
+    private static func isUnlimited(_ anchor: IETF.RFC.`5280`.TrustAnchor, at time: IETF.RFC.`5280`.Time) -> Bool {
+        guard anchor.nameConstraints == nil, anchor.pathLenConstraint == nil else { return false }
+        guard let validity = anchor.validity else { return true }
+        return validity.notBefore <= time && time <= validity.notAfter
     }
 
     private static func holds(_ entities: [IETF.RFC.`5280`.TrustAnchor], _ entity: IETF.RFC.`5280`.TrustAnchor) -> Bool {
@@ -68,7 +74,7 @@ extension IETF.RFC.`4158`.Search {
                 note(error, of: certificates.count)
             }
         }
-        let entities = certificates.map(IETF.RFC.`5280`.TrustAnchor.init)
+        let entities = certificates.map(IETF.RFC.`5280`.TrustAnchor.init(subject:))
         let next = issuers.filter { $0.entity.name.matches(issuer) && !Self.holds(entities, $0.entity) }
         for candidate in IETF.RFC.`4158`.Candidate.ranked(next, for: last, at: time) {
             guard paths < limits.paths else { return .limit }

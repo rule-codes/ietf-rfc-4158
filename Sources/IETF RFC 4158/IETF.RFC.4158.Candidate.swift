@@ -13,7 +13,7 @@ extension IETF.RFC.`4158`.Candidate {
     init(_ certificate: IETF.RFC.`5280`.Certificate) {
         self.init(
             certificate: certificate,
-            entity: IETF.RFC.`5280`.TrustAnchor(certificate),
+            entity: IETF.RFC.`5280`.TrustAnchor(subject: certificate),
             key: Self.value(
                 IETF.RFC.`5280`.SubjectKeyIdentifier.extensionID,
                 of: certificate,
