@@ -1,26 +1,14 @@
 public import IETF_RFC_5280
+internal import Product_Macro
 
 extension IETF.RFC.`4158` {
+    @Memberwise
     public struct Builder: Hashable, Sendable {
         public var anchors: [IETF.RFC.`5280`.TrustAnchor]
-        public var intermediates: [IETF.RFC.`5280`.Certificate]
-        public var limits: Limits
-        public var policy: IETF.RFC.`5280`.Path.Policy
+        public var intermediates: [IETF.RFC.`5280`.Certificate] = []
+        public var limits: Limits = Limits()
+        public var policy: IETF.RFC.`5280`.Path.Policy = IETF.RFC.`5280`.Path.Policy()
         public var revocation: IETF.RFC.`5280`.Revocation?
-
-        public init(
-            anchors: [IETF.RFC.`5280`.TrustAnchor],
-            intermediates: [IETF.RFC.`5280`.Certificate] = [],
-            limits: Limits = Limits(),
-            policy: IETF.RFC.`5280`.Path.Policy = IETF.RFC.`5280`.Path.Policy(),
-            revocation: IETF.RFC.`5280`.Revocation? = nil
-        ) {
-            self.anchors = anchors
-            self.intermediates = intermediates
-            self.limits = limits
-            self.policy = policy
-            self.revocation = revocation
-        }
     }
 }
 
