@@ -31,7 +31,8 @@ import Testing
         years: ClosedRange<Int> = 2020...2040,
         isAuthority: Bool = true,
         identifiers: (own: String?, issuer: String?) = (nil, nil),
-        policies: [ISO.`8824`.`1`.ObjectIdentifier] = []
+        policies: [ISO.`8824`.`1`.ObjectIdentifier] = [],
+        others: [IETF.RFC.`5280`.Extension] = []
     ) throws -> Certificate {
         var extensions = [try IETF.RFC.`5280`.BasicConstraints(isCA: isAuthority).makeExtension()]
         if let own = identifiers.own {
@@ -56,7 +57,7 @@ import Testing
                 validity: .init(notBefore: try time(years.lowerBound), notAfter: try time(years.upperBound)),
                 subject: try name(subject),
                 subjectPublicKeyInfo: try Self.key(key ?? subject),
-                extensions: extensions
+                extensions: extensions + others
             ),
             signatureAlgorithm: algorithm,
             signatureValue: ISO.`8824`.`1`.BitString(bytes: ArraySlice((signer ?? issuer).utf8))
@@ -417,14 +418,54 @@ extension `IETF.RFC.4158.Builder Tests` {
         #expect(try Self.tried(issuers.reversed(), leaf: leaf) == issuers.reversed())
     }
 
-    @Test(arguments: [2020...2026, 2026...2030])
-    func `an anchor in the first or the last moment of its validity replaces the certificate of its name and key`(years: ClosedRange<Int>) throws {
+    @Test(arguments: [2020...2026, 2026...2030, nil])
+    func `an anchor within its validity or without one replaces the certificate of its name and key`(years: ClosedRange<Int>?) throws {
         var anchor = try Self.anchor("New")
-        anchor.validity = .init(notBefore: try Self.time(years.lowerBound), notAfter: try Self.time(years.upperBound))
+        anchor.validity = try years.map { .init(notBefore: try Self.time($0.lowerBound), notAfter: try Self.time($0.upperBound)) }
         let leaf = try Self.leaf(by: "New", signedWith: "nobody")
         let crossed = try Self.certificate("New", by: "Old")
         let builder = Builder(anchors: [anchor, try Self.anchor("Old")], intermediates: [crossed], limits: .init(paths: 1))
 
         #expect(throws: IETF.RFC.`4158`.Error.path(.signature(certificate: 0))) { try Self.route(builder, to: leaf) }
+    }
+
+    @Test func `an anchor with name constraints does not hide a path under another anchor`() throws {
+        var bounded = try Self.anchor("New")
+        bounded.nameConstraints = .init(permittedSubtrees: [.init(base: .directoryName(try Self.name("Elsewhere")))])
+        let leaf = try Self.leaf(by: "New")
+        let crossed = try Self.certificate("New", by: "Old")
+
+        let builder = Builder(anchors: [bounded, try Self.anchor("Old")], intermediates: [crossed])
+        #expect(try Self.route(builder, to: leaf) == [crossed, leaf])
+        #expect(throws: IETF.RFC.`4158`.Error.path(.nameNotPermitted(certificate: 0, name: .directoryName(try Self.name("leaf"))))) {
+            try Self.route(Builder(anchors: [bounded]), to: leaf)
+        }
+    }
+
+    @Test func `the bound on paths is reached at an issuer that leads nowhere`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let astray = try ["1", "2"].map { try Self.certificate("Issuer", key: $0, by: "Unknown") }
+        let anchors = [try Self.anchor("Root")]
+
+        #expect(throws: IETF.RFC.`4158`.Error.limit(nil)) {
+            try Self.route(Builder(anchors: anchors, intermediates: astray, limits: .init(paths: 1)), to: leaf)
+        }
+        #expect(throws: IETF.RFC.`4158`.Error.issuer) {
+            try Self.route(Builder(anchors: anchors, intermediates: astray, limits: .init(paths: 2)), to: leaf)
+        }
+    }
+
+    @Test func `an issuer whose key identifier cannot be read ranks as one without it`() throws {
+        let leaf = try Self.leaf(by: "Issuer", issuerKey: "wanted")
+        let unreadable = IETF.RFC.`5280`.Extension(
+            extnID: IETF.RFC.`5280`.SubjectKeyIdentifier.extensionID,
+            critical: false,
+            extnValue: .init(contentBytes: [0x05, 0x00])
+        )
+        let broken = try Self.certificate("Issuer", key: "1", by: "Root", others: [unreadable])
+        let wanted = try Self.certificate("Issuer", key: "2", by: "Root", identifiers: ("wanted", nil))
+        let other = try Self.certificate("Issuer", key: "3", by: "Root", identifiers: ("other", nil))
+
+        #expect(try Self.tried([other, broken, wanted], leaf: leaf) == [wanted, broken, other])
     }
 }
