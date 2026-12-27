@@ -372,3 +372,28 @@ extension `IETF.RFC.4158.Builder Tests` {
         #expect(try Self.route(builder, to: leaf) == [crossed, issuer, leaf])
     }
 }
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `without a verifier of lists no revocation list is believed`() throws {
+        let leaf = try Self.leaf(by: "Root")
+        let algorithm = IETF.RFC.`5280`.AlgorithmIdentifier(algorithm: [1, 3, 101, 112])
+        let list = try IETF.RFC.`5280`.CertificateList(
+            tbsCertList: .init(
+                version: .v2,
+                signature: algorithm,
+                issuer: try Self.name("Root"),
+                thisUpdate: try Self.time(2025),
+                nextUpdate: try Self.time(2030)
+            ),
+            signatureAlgorithm: algorithm,
+            signatureValue: ISO.`8824`.`1`.BitString(bytes: ArraySlice("Root".utf8))
+        )
+        let builder = Builder(anchors: [try Self.anchor("Root")], revocation: .init(lists: [list]))
+
+        #expect(throws: IETF.RFC.`4158`.Error.path(.revocationUndetermined(certificate: 0))) {
+            try Self.route(builder, to: leaf)
+        }
+        let believed = try builder.route(to: leaf, at: Self.time(2026), verifyingList: { _, _ in true }, verifying: Self.verify)
+        #expect(believed.path.certificates == [leaf])
+    }
+}
