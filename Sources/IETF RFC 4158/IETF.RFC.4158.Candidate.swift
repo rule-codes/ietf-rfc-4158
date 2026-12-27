@@ -32,21 +32,19 @@ extension IETF.RFC.`4158`.Candidate {
             of: certificate,
             as: IETF.RFC.`5280`.AuthorityKeyIdentifier.init
         )?.keyIdentifier
-        let ranks = candidates.enumerated().map { offset, candidate in
+        var ranks = candidates.enumerated().map { offset, candidate in
             let validity = candidate.certificate.tbsCertificate.validity
             let match = key == nil || candidate.key == nil ? 1 : key == candidate.key ? 0 : 2
             let isCurrent = validity.notBefore <= time && time <= validity.notAfter
-            return (match: match, lapse: isCurrent ? 0 : 1, start: validity.notBefore, offset: offset)
+            return (match: match, lapse: isCurrent ? 0 : 1, start: validity.notBefore, offset: offset, candidate: candidate)
         }
-        return
-            ranks
-            .sorted { left, right in
-                if left.match != right.match { return left.match < right.match }
-                if left.lapse != right.lapse { return left.lapse < right.lapse }
-                if left.start != right.start { return left.start > right.start }
-                return left.offset < right.offset
-            }
-            .map { candidates[$0.offset] }
+        ranks.sort { left, right in
+            if left.match != right.match { return left.match < right.match }
+            if left.lapse != right.lapse { return left.lapse < right.lapse }
+            if left.start != right.start { return left.start > right.start }
+            return left.offset < right.offset
+        }
+        return ranks.map { $0.candidate }
     }
 
     static func value<Value>(

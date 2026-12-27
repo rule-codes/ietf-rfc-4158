@@ -397,3 +397,34 @@ extension `IETF.RFC.4158.Builder Tests` {
         #expect(believed.path.certificates == [leaf])
     }
 }
+
+extension `IETF.RFC.4158.Builder Tests` {
+    @Test func `an issuer is valid in the first and the last moment of its period`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let last = try Self.certificate("Issuer", key: "1", by: "Root", years: 2010...2026)
+        let lapsed = try Self.certificate("Issuer", key: "2", by: "Root", years: 2011...2025)
+        #expect(try Self.tried([lapsed, last], leaf: leaf) == [last, lapsed])
+
+        let first = try Self.certificate("Issuer", key: "3", by: "Root", years: 2026...2030)
+        let future = try Self.certificate("Issuer", key: "4", by: "Root", years: 2027...2030)
+        #expect(try Self.tried([future, first], leaf: leaf) == [first, future])
+    }
+
+    @Test func `issuers that nothing tells apart are tried in the order given`() throws {
+        let leaf = try Self.leaf(by: "Issuer")
+        let issuers = try (0..<30).map { try Self.certificate("Issuer", key: "\($0)", by: "Root") }
+        #expect(try Self.tried(issuers, leaf: leaf) == issuers)
+        #expect(try Self.tried(issuers.reversed(), leaf: leaf) == issuers.reversed())
+    }
+
+    @Test(arguments: [2020...2026, 2026...2030])
+    func `an anchor in the first or the last moment of its validity replaces the certificate of its name and key`(years: ClosedRange<Int>) throws {
+        var anchor = try Self.anchor("New")
+        anchor.validity = .init(notBefore: try Self.time(years.lowerBound), notAfter: try Self.time(years.upperBound))
+        let leaf = try Self.leaf(by: "New", signedWith: "nobody")
+        let crossed = try Self.certificate("New", by: "Old")
+        let builder = Builder(anchors: [anchor, try Self.anchor("Old")], intermediates: [crossed], limits: .init(paths: 1))
+
+        #expect(throws: IETF.RFC.`4158`.Error.path(.signature(certificate: 0))) { try Self.route(builder, to: leaf) }
+    }
+}
