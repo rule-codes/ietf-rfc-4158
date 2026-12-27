@@ -56,7 +56,7 @@ extension IETF.RFC.`4158`.Search {
         let path = IETF.RFC.`5280`.Path(certificates.reversed())
         for anchor in anchors.filter({ $0.name.matches(issuer) }) {
             guard paths < limits.paths else { return .limit }
-            paths += .one
+            paths = paths.add.saturating(.one)
             do throws(IETF.RFC.`5280`.Path.Error) {
                 let output = try path.validate(
                     from: anchor,
@@ -78,7 +78,7 @@ extension IETF.RFC.`4158`.Search {
         let next = issuers.filter { $0.entity.name.matches(issuer) && !Self.holds(entities, $0.entity) }
         for candidate in IETF.RFC.`4158`.Candidate.ranked(next, for: last, at: time) {
             guard paths < limits.paths else { return .limit }
-            paths += .one
+            paths = paths.add.saturating(.one)
             let extended = certificates + [candidate.certificate]
             switch route(through: extended, verifying: signature, verifyingList: listSignature, accepting: accepting) {
             case .none: continue
